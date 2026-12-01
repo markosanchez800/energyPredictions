@@ -32,101 +32,202 @@ except:
 dataset = fetch_ucirepo(id=235)
 df = dataset.data.features.copy()
 
-df["datetime"] = pd.to_datetime(
+df["dateTime"] = pd.to_datetime(
     df["Date"] + " " + df["Time"],
-    dayfirst=True
+    format="%d/%m/%Y %H:%M:%S"
 )
 
-numeric_columns = [
+df = df.drop(columns=["Date", "Time"])
+
+for column in df.columns.drop("dateTime"):
+    df[column] = pd.to_numeric(
+        df[column],
+        errors="coerce"
+    )
+
+df = df.dropna()
+df = df.sort_values("dateTime").set_index("dateTime")
+
+
+cols = [
     "Global_active_power",
     "Global_reactive_power",
     "Voltage",
-    "Global_intensity",
     "Sub_metering_1",
     "Sub_metering_2",
     "Sub_metering_3"
 ]
 
-for column in numeric_columns:
-    df[column] = pd.to_numeric(df[column], errors="coerce")
+daily = df[cols].resample("D").mean()
 
-df = df.dropna()
-df = df.sort_values("datetime")
+daily["n_mins"] = (
+    df["Global_active_power"]
+    .resample("D")
+    .count()
+)
 
-df["date"] = df["datetime"].dt.date
+daily.loc[
+    daily["n_mins"] < 1296,
+    :
+] = np.nan
 
-daily = df.groupby("date")[numeric_columns].mean().reset_index()
-
-daily["date"] = pd.to_datetime(daily["date"])
-daily["day_of_week"] = daily["date"].dt.dayofweek
-daily["month"] = daily["date"].dt.month
-
-print("Cleaned minute-level data:", df.shape)
-print("Daily data:", daily.shape)
+daily["energy_kwh"] = daily["Global_active_power"]
 
 
-feature_columns = [
-    "Global_active_power",
-    "Global_reactive_power",
-    "Voltage",
-    "Global_intensity",
-    "Sub_metering_1",
-    "Sub_metering_2",
-    "Sub_metering_3",
-    "day_of_week",
-    "month"
-]
+data = daily[
+    [
+        "energy_kwh",
+        "Global_reactive_power",
+        "Voltage",
+        "Sub_metering_1",
+        "Sub_metering_2",
+        "Sub_metering_3"
+    ]
+].copy()
 
-sequence_length = 7
-
-X = []
-y = []
-
-for i in range(sequence_length, len(daily)):
-    X.append(
-        daily[feature_columns]
-        .iloc[i - sequence_length:i]
-        .values
+for k in range(1, 7):
+    data[f"energy_lag{k}"] = (
+        daily["energy_kwh"].shift(k)
     )
-    y.append(daily["Global_active_power"].iloc[i])
 
-X = np.array(X)
-y = np.array(y)
+data["target"] = (
+    daily["energy_kwh"].shift(-1)
+)
 
-print("X shape:", X.shape)
-print("y shape:", y.shape)
+target_dates = (
+    data.index + pd.Timedelta(days=1)
+)
+
+data["dow_sin"] = np.sin(
+    2 * np.pi * target_dates.dayofweek / 7
+)
+
+data["dow_cos"] = np.cos(
+    2 * np.pi * target_dates.dayofweek / 7
+)
+
+data["mon_sin"] = np.sin(
+    2 * np.pi * target_dates.month / 12
+)
+
+data["mon_cos"] = np.cos(
+    2 * np.pi * target_dates.month / 12
+)
+
+data = data.dropna()
 
 
-train_end = int(len(X) * 0.70)
-val_end = int(len(X) * 0.85)
+y_reg = data["target"]
+x_reg = data.drop(columns="target")
 
-X_train = X[:train_end]
-y_train = y[:train_end]
 
-X_val = X[train_end:val_end]
-y_val = y[train_end:val_end]
+split = int(len(data) * 0.8)
 
-X_test = X[val_end:]
-y_test = y[val_end:]
+X_train_common = x_reg.iloc[:split]
+X_test_common = x_reg.iloc[split:]
 
-X_test_unscaled = X_test.copy()
-
-print("Train:", X_train.shape, y_train.shape)
-print("Validation:", X_val.shape, y_val.shape)
-print("Test:", X_test.shape, y_test.shape)
+y_train_common = y_reg.iloc[:split]
+y_test_common = y_reg.iloc[split:]
 
 
 scaler = StandardScaler()
+scaler.fit(X_train_common)
 
-X_train_2d = X_train.reshape(-1, X_train.shape[2])
-X_val_2d = X_val.reshape(-1, X_val.shape[2])
-X_test_2d = X_test.reshape(-1, X_test.shape[2])
+Z_all = scaler.transform(x_reg)
 
-scaler.fit(X_train_2d)
 
-X_train = scaler.transform(X_train_2d).reshape(X_train.shape)
-X_val = scaler.transform(X_val_2d).reshape(X_val.shape)
-X_test = scaler.transform(X_test_2d).reshape(X_test.shape)
+sequence_length = 7
+
+X_lstm = []
+y_lstm = []
+target_indices = []
+
+for i in range(
+    sequence_length - 1,
+    len(data)
+):
+    X_lstm.append(
+        Z_all[
+            i - sequence_length + 1:
+            i + 1
+        ]
+    )
+
+    y_lstm.append(
+        y_reg.iloc[i]
+    )
+
+    target_indices.append(i)
+
+
+X_lstm = np.array(X_lstm)
+y_lstm = np.array(y_lstm)
+target_indices = np.array(target_indices)
+
+
+train_mask = target_indices < split
+test_mask = target_indices >= split
+
+
+X_train_full = X_lstm[train_mask]
+y_train_full = y_lstm[train_mask]
+
+X_test = X_lstm[test_mask]
+y_test = y_lstm[test_mask]
+
+
+print("Usable days:", len(data))
+print(
+    "Common training days:",
+    len(X_train_common)
+)
+print(
+    "Common test days:",
+    len(X_test_common)
+)
+
+print(
+    "LSTM test sequences:",
+    len(X_test)
+)
+
+print(
+    "Same test targets:",
+    np.allclose(
+        y_test,
+        y_test_common.values
+    )
+)
+
+
+val_start = int(
+    len(X_train_full) * 0.85
+)
+
+X_train = X_train_full[:val_start]
+y_train = y_train_full[:val_start]
+
+X_val = X_train_full[val_start:]
+y_val = y_train_full[val_start:]
+
+
+print(
+    "LSTM train:",
+    X_train.shape,
+    y_train.shape
+)
+
+print(
+    "LSTM validation:",
+    X_val.shape,
+    y_val.shape
+)
+
+print(
+    "LSTM test:",
+    X_test.shape,
+    y_test.shape
+)
 
 
 def reset_seeds():
@@ -135,17 +236,31 @@ def reset_seeds():
     tf.random.set_seed(seed)
 
 
-def build_model(lstm_units, dropout_rate, learning_rate):
+def build_model(
+    lstm_units,
+    dropout_rate,
+    learning_rate
+):
     model = Sequential([
-        Input(shape=(sequence_length, len(feature_columns))),
+        Input(
+            shape=(
+                sequence_length,
+                X_train.shape[2]
+            )
+        ),
         LSTM(lstm_units),
         Dropout(dropout_rate),
-        Dense(32, activation="relu"),
+        Dense(
+            32,
+            activation="relu"
+        ),
         Dense(1)
     ])
 
     model.compile(
-        optimizer=Adam(learning_rate=learning_rate),
+        optimizer=Adam(
+            learning_rate=learning_rate
+        ),
         loss="mse",
         metrics=["mae"]
     )
@@ -163,7 +278,9 @@ tuning_results = []
 
 tuning_start = time.time()
 
+
 for units, dropout, learning_rate in configs:
+
     tf.keras.backend.clear_session()
     reset_seeds()
 
@@ -176,7 +293,10 @@ for units, dropout, learning_rate in configs:
     tuning_history = tuning_model.fit(
         X_train,
         y_train,
-        validation_data=(X_val, y_val),
+        validation_data=(
+            X_val,
+            y_val
+        ),
         epochs=100,
         batch_size=32,
         shuffle=False,
@@ -203,10 +323,18 @@ for units, dropout, learning_rate in configs:
         )
     )
 
-tuning_time = time.time() - tuning_start
+
+tuning_time = (
+    time.time() - tuning_start
+)
+
 
 for result in tuning_results:
-    print("Tuning:", result)
+    print(
+        "Tuning:",
+        result
+    )
+
 
 best_config = min(
     tuning_results,
@@ -217,7 +345,12 @@ best_units = best_config[0]
 best_dropout = best_config[1]
 best_learning_rate = best_config[2]
 
-print("Best configuration:", best_config)
+
+print(
+    "Best configuration:",
+    best_config
+)
+
 print(
     "Tuning runtime:",
     round(tuning_time, 2),
@@ -228,11 +361,13 @@ print(
 tf.keras.backend.clear_session()
 reset_seeds()
 
+
 model = build_model(
     best_units,
     best_dropout,
     best_learning_rate
 )
+
 
 early_stopping = EarlyStopping(
     monitor="val_loss",
@@ -240,12 +375,17 @@ early_stopping = EarlyStopping(
     restore_best_weights=True
 )
 
+
 training_start = time.time()
+
 
 history = model.fit(
     X_train,
     y_train,
-    validation_data=(X_val, y_val),
+    validation_data=(
+        X_val,
+        y_val
+    ),
     epochs=100,
     batch_size=32,
     shuffle=False,
@@ -253,20 +393,29 @@ history = model.fit(
     verbose=1
 )
 
-training_time = time.time() - training_start
+
+training_time = (
+    time.time() - training_start
+)
+
 
 print(
     "Final training runtime:",
     round(training_time, 2),
     "seconds"
 )
+
 print(
     "Epochs trained:",
     len(history.history["loss"])
 )
 
 
-y_pred = model.predict(X_test).flatten()
+y_pred = (
+    model.predict(X_test)
+    .flatten()
+)
+
 
 mae = mean_absolute_error(
     y_test,
@@ -285,38 +434,61 @@ r2 = r2_score(
     y_pred
 )
 
+
 print("LSTM MAE:", mae)
 print("LSTM RMSE:", rmse)
 print("LSTM R2:", r2)
 
 
-baseline_pred = X_test_unscaled[:, -1, 0]
+baseline_pred = (
+    X_test_common["energy_kwh"]
+    .values
+)
+
 
 baseline_mae = mean_absolute_error(
-    y_test,
+    y_test_common,
     baseline_pred
 )
 
 baseline_rmse = np.sqrt(
     mean_squared_error(
-        y_test,
+        y_test_common,
         baseline_pred
     )
 )
 
 baseline_r2 = r2_score(
-    y_test,
+    y_test_common,
     baseline_pred
 )
 
-print("Baseline MAE:", baseline_mae)
-print("Baseline RMSE:", baseline_rmse)
-print("Baseline R2:", baseline_r2)
+
+print(
+    "Baseline MAE:",
+    baseline_mae
+)
+
+print(
+    "Baseline RMSE:",
+    baseline_rmse
+)
+
+print(
+    "Baseline R2:",
+    baseline_r2
+)
 
 
-os.makedirs("graphs", exist_ok=True)
+os.makedirs(
+    "graphs",
+    exist_ok=True
+)
 
-plt.figure(figsize=(8, 5))
+
+plt.figure(
+    figsize=(8, 5)
+)
 
 plt.plot(
     history.history["loss"],
@@ -329,24 +501,35 @@ plt.plot(
 )
 
 plt.xlabel("Epoch")
-plt.ylabel("Mean Squared Error")
-plt.title("LSTM Training and Validation Loss")
+
+plt.ylabel(
+    "Mean Squared Error"
+)
+
+plt.title(
+    "LSTM Training and Validation Loss"
+)
+
 plt.legend()
 plt.tight_layout()
 
 plt.savefig(
-    "graphs/lstm_training_curve.png",
+    "graphs/lstm_training_curve_final.png",
     dpi=300
 )
 
 plt.close()
 
 
-test_dates = daily["date"].iloc[
-    val_end + sequence_length:
-].reset_index(drop=True)
+test_dates = (
+    y_test_common.index
+    + pd.Timedelta(days=1)
+)
 
-plt.figure(figsize=(10, 5))
+
+plt.figure(
+    figsize=(10, 5)
+)
 
 plt.plot(
     test_dates,
@@ -361,17 +544,20 @@ plt.plot(
 )
 
 plt.xlabel("Date")
+
 plt.ylabel(
     "Average Global Active Power (kW)"
 )
+
 plt.title(
     "LSTM: Actual vs Predicted Daily Power"
 )
+
 plt.legend()
 plt.tight_layout()
 
 plt.savefig(
-    "graphs/lstm_actual_vs_predicted.png",
+    "graphs/lstm_actual_vs_predicted_final.png",
     dpi=300
 )
 
@@ -382,6 +568,7 @@ errors = np.abs(
     y_test - y_pred
 )
 
+
 error_df = pd.DataFrame({
     "date": test_dates,
     "actual": y_test,
@@ -389,10 +576,17 @@ error_df = pd.DataFrame({
     "absolute_error": errors
 })
 
+
 largest_errors = error_df.nlargest(
     10,
     "absolute_error"
 )
 
-print("Largest prediction errors:")
-print(largest_errors)
+
+print(
+    "Largest prediction errors:"
+)
+
+print(
+    largest_errors
+)
