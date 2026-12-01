@@ -64,7 +64,7 @@ cols = ['Global_active_power','Global_reactive_power','Voltage','Sub_metering_1'
 daily = individual_household_electric_power_consumptionDF[cols].resample('D').mean()
 daily['n_mins']  = individual_household_electric_power_consumptionDF['Global_active_power'].resample('D').count()
 daily.loc[daily['n_mins'] < 1296, :] = np.nan
-daily['energy_kwh'] = daily['Global_active_power'] * 24
+daily['energy_kwh'] = daily['Global_active_power']
 data =  daily[['energy_kwh','Global_reactive_power','Voltage','Sub_metering_1','Sub_metering_2','Sub_metering_3']].copy()
 for k in range(1,7):
     data[f'energy_lag{k}'] = daily['energy_kwh'].shift(k)
