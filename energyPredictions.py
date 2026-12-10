@@ -170,7 +170,7 @@ print("\nRMSE (MLP):", np.sqrt(mean_squared_error(y_test,predictionsMLP)))
 print("\nR2 Score (MLP):", r2_score(y_test,predictionsMLP))
 
 #Train vs validation loss (diagnostic run; test set untouched)
-hidden, alpha = (64,32), 0.0001
+best = {k.replace('regressor__', ''): v for k, v in mlpGrid.best_params_.items()}
 
 cut = int(len(Z_train) * 0.85)
 Z_fit, Z_val = Z_train[:cut], Z_train[cut:]
@@ -180,7 +180,7 @@ yScaler = StandardScaler().fit(y_fit.reshape(-1, 1))
 y_fit_s = yScaler.transform(y_fit.reshape(-1, 1)).ravel()
 y_val_s = yScaler.transform(y_val.reshape(-1, 1)).ravel()
 
-mlpDiag = MLPRegressor(hidden_layer_sizes=hidden, alpha=alpha, random_state=42)
+mlpDiag = MLPRegressor(**best, random_state=42)
 train_loss, val_loss = [], []
 for epoch in range(300):
     mlpDiag.partial_fit(Z_fit, y_fit_s)
@@ -188,16 +188,21 @@ for epoch in range(300):
     val_loss.append(mean_squared_error(y_val_s, mlpDiag.predict(Z_val)))
 
 best_epoch = int(np.argmin(val_loss))
+final_iters = mlpModel.regressor_.n_iter_
+print('Best val epoch:', best_epoch + 1, '| final model trained for:', final_iters)
+print('Final train / val MSE:', train_loss[-1], val_loss[-1])
+
+epochs = range(1, len(train_loss) + 1)
 plt.figure(figsize=(8, 5))
-plt.plot(train_loss, label='Training loss')
-plt.plot(val_loss, label='Validation loss')
-plt.axvline(best_epoch, color='gray', linestyle='--', label=f'Best val epoch ({best_epoch})')
+plt.plot(epochs, train_loss, label='Training loss')
+plt.plot(epochs, val_loss, label='Validation loss')
+plt.axvline(best_epoch + 1, color='gray', linestyle='--', label=f'Best val epoch ({best_epoch + 1})')
 plt.xlabel('Epoch')
 plt.ylabel('MSE (standardized target)')
-plt.title('MLP: Training vs. Validation Loss')
+plt.title(f"MLP {best['hidden_layer_sizes']}, alpha={best['alpha']}: Training vs. Validation Loss")
 plt.legend()
 plt.tight_layout()
-plt.savefig('mlp_tran_val_loss.png',dpi=150)
+plt.savefig('mlp_tran_val_loss.png', dpi=150)
 
 plot_actual_vs_pred('Linear Regression',predictionsLR)
 plot_actual_vs_pred('Ridge',predictionsRidge)
