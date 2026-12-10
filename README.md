@@ -3,6 +3,8 @@
 CS 171 final project: **Next-Day Household Energy Prediction**
 Marko Sanchez, Mahika Kachhwaha, Arnav Chawla (San Jose State University)
 
+GitHub repository: https://github.com/markosanchez800/energyPredictions
+
 ## Impacts and Vision
 
 We predict how much power a household will use **tomorrow** (the next day's average `Global_active_power`, in kW) from the last 7 days of readings. Knowing tomorrow's usage ahead of time can help with budgeting, planning when to run heavy appliances, and spotting unusual days. We compare simple baselines, linear models, a random forest, an MLP and an LSTM on the same data split.
@@ -29,8 +31,10 @@ Use Python 3.10 or 3.11 (TensorFlow does not support the newest Python versions 
 ```sh
 python -m venv venv
 source venv/bin/activate          # on Windows: venv\Scripts\activate
-pip install pandas numpy scikit-learn ucimlrepo matplotlib tensorflow
+pip install -r requirements.txt
 ```
+
+`requirements.txt` lists pandas, numpy, scikit-learn, matplotlib, ucimlrepo and tensorflow with the versions we tested on.
 
 `tensorflow` is only needed for `lstm_model.py` and `crossValidation.py --lstm`.
 
