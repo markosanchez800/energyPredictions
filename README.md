@@ -79,7 +79,7 @@ Test set (last 273 days):
 | Linear Regression | 0.280 ± 0.031 |
 | Random Forest | 0.293 ± 0.044 |
 | Naive (tomorrow = today) | 0.337 ± 0.016 |
-| LSTM | 0.356 ± 0.096 |
 | Naive (same day last week) | 0.358 ± 0.041 |
+| LSTM | 0.408 ± 0.175 |
 
-The random forest is best on the test period, but across the 5 folds the MLP and Ridge are best and the forest is less steady. The LSTM is weak on the early folds (only 184 to 365 training days) and gets much better as it gets more data (RMSE 0.48 on fold 1, 0.24 on fold 5).
+The random forest is best on the test period, but across the 5 folds the MLP and Ridge are best and the forest is less steady. The LSTM is weak on the early folds (only 184 to 365 training days) and gets much better as it gets more data (RMSE 0.66 on fold 1, 0.24 on fold 5).

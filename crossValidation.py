@@ -103,9 +103,14 @@ def lstmFold(Zall, yAll, trainIdx, valIdx, seqLen=7):
     Xtr, ytr = seqs(trainIdx)
     Xva, yva = seqs(valIdx)
     cut = int(len(Xtr) * 0.85)   # last 15% of the fold's training days for early stopping
+    # same seeding as lstm_model.py so the LSTM gives the same numbers every run
+    os.environ['PYTHONHASHSEED'] = str(SEED)
+    try:
+        tf.config.experimental.enable_op_determinism()
+    except Exception:
+        pass
     tf.keras.backend.clear_session()
-    tf.random.set_seed(SEED)
-    np.random.seed(SEED)
+    tf.keras.utils.set_random_seed(SEED)   # sets python, numpy and tensorflow seeds
     model = Sequential([Input(shape=(seqLen, Xtr.shape[2])), LSTM(64), Dropout(0.3),
                         Dense(32, activation='relu'), Dense(1)])
     model.compile(optimizer=Adam(learning_rate=0.001), loss='mse')
