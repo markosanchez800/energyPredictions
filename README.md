@@ -51,7 +51,9 @@ Run the scripts from the main folder of the repo. They can be run in any order a
 | 5 | `python lstm_model.py` | LSTM on 7-day sequences: small tuning run, then final training with early stopping, test scores | `graphs/lstm_training_curve_final.png`, `graphs/lstm_actual_vs_predicted_final.png` |
 | 6 | `python crossValidation.py` | 5-fold time series cross validation of every model on the training days only (add `--lstm` to include the LSTM) | `crossValidation_folds.csv`, `crossValidation_summary.csv`, `graphs/crossValidationRMSE.png` |
 
-Each script takes under a minute on a laptop CPU (the MLP grid search in step 2 is the slowest part). No GPU is needed. Random seeds are fixed at 42 so the numbers come out the same every run.
+Each script takes under a minute on a laptop CPU (the MLP grid search in step 2 is the slowest part). No GPU is needed.
+
+We also ran the neural networks on Google Colab (CPU runtime, no GPU, Python 3.13): `lstm_model.py` took about 1 min 19 s in total (LSTM tuning about 31 s, final training 12.5 s for 35 epochs) and `energyPredictions.py` with the MLP grid search took about 1 min 37 s. Random seeds are fixed at 42 so the numbers come out the same every run.
 
 ### Reading the training curves
 
